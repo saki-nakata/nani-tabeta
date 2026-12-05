@@ -404,8 +404,8 @@ class RecordControllerTest {
 
   @Test
   void 記録の一覧_省略した条件はnullで件数は20としてJWTのsubで検索しJSONが返ること() throws Exception {
-    RecordListCard card =
-        new RecordListCard(12L, LocalDate.of(2026, 10, 24), 4, "からあげ棒", 4L, "セブンイレブン", PHOTO, 2);
+    RecordListCard card = new RecordListCard(12L, LocalDate.of(2026, 10, 24), 4, "からあげ棒", 4L,
+        "セブンイレブン", PHOTO, 2, null);
     when(service.searchRecordList(USER_ID, null, null, null, null, null, null, null, 20))
         .thenReturn(new RecordListPage(List.of(card),
             new RecordListCursor(LocalDate.of(2026, 10, 24), 12L)));
@@ -417,6 +417,73 @@ class RecordControllerTest {
                           "photoCount": 2}],
              "nextCursor": {"eatenOn": "2026-10-24", "id": 12}}
             """.formatted(PHOTO)));
+  }
+
+  @Test
+  void タイムライン_JWTが付いていなくても取得でき記録した人のニックネームが入りゲストとして検索すること() throws Exception {
+    RecordListCard card = new RecordListCard(12L, LocalDate.of(2026, 10, 24), 4, "からあげ棒", 4L,
+        "セブンイレブン", PHOTO, 2, "みどり");
+    when(service.searchTimeline(null, null, null, null, null, 20)).thenReturn(
+        new RecordListPage(List.of(card), new RecordListCursor(LocalDate.of(2026, 10, 24), 12L)));
+
+    mockMvc.perform(get("/api/timeline")).andExpect(status().isOk())
+        .andExpect(header().string("Cache-Control", containsString("no-store")))
+        .andExpect(content().json("""
+            {"records": [{"id": 12, "eatenOn": "2026-10-24", "itemName": "からあげ棒",
+                          "shopName": "セブンイレブン", "nickname": "みどり"}],
+             "nextCursor": {"eatenOn": "2026-10-24", "id": 12}}
+            """));
+
+    // ログインしていないので、外す人はいない（null）
+    verify(service).searchTimeline(null, null, null, null, null, 20);
+  }
+
+  @Test
+  void タイムライン_ログイン中はJWTのsubを外す人として渡すこと() throws Exception {
+    when(service.searchTimeline(USER_ID, null, null, null, null, 20))
+        .thenReturn(new RecordListPage(List.of(), null));
+
+    mockMvc.perform(get("/api/timeline").with(registeredUser())).andExpect(status().isOk());
+
+    verify(service).searchTimeline(USER_ID, null, null, null, null, 20);
+  }
+
+  @Test
+  void タイムライン_ユーザーとして登録されていなくても取得できること() throws Exception {
+    when(service.searchTimeline(any(), any(), any(), any(), any(), anyInt()))
+        .thenReturn(new RecordListPage(List.of(), null));
+
+    mockMvc.perform(get("/api/timeline").with(unregisteredUser())).andExpect(status().isOk());
+  }
+
+  @Test
+  void タイムライン_絞り込みとcursorと件数をパラメータから受け取ること() throws Exception {
+    when(service.searchTimeline(null, 2L, 1L, LocalDate.of(2026, 10, 20), 9L, 10))
+        .thenReturn(new RecordListPage(List.of(), null));
+
+    mockMvc
+        .perform(get("/api/timeline").param("categoryId", "2").param("shopKindId", "1")
+            .param("cursorEatenOn", "2026-10-20").param("cursorId", "9").param("limit", "10"))
+        .andExpect(status().isOk()).andExpect(content().json("""
+            {"records": [], "nextCursor": null}
+            """));
+  }
+
+  @Test
+  void タイムライン_条件の値が正しくない場合は400とServiceのメッセージが返ること() throws Exception {
+    when(service.searchTimeline(any(), any(), any(), any(), any(), anyInt()))
+        .thenThrow(new InvalidSearchConditionException("件数は1〜100で指定してください。"));
+
+    mockMvc.perform(get("/api/timeline").param("limit", "101")).andExpect(status().isBadRequest())
+        .andExpect(content().json("""
+            {"statusValue": 400, "message": "件数は1〜100で指定してください。"}
+            """));
+  }
+
+  @Test
+  void タイムライン_POSTはJWTが付いていなければ401が返ること() throws Exception {
+    // ログインなしで呼べるのは GET だけ
+    mockMvc.perform(post("/api/timeline")).andExpect(status().isUnauthorized());
   }
 
   @Test

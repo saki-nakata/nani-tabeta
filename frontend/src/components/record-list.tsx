@@ -19,6 +19,8 @@ type RecordListProps = {
   isFiltered: boolean;
   // 分類の一覧（写真がない記録に、分類の絵文字を出すため）
   categories: Category[];
+  // 日本時間の今日（"2026-12-02" の形）。カードの日付に年を付けるかを決めるのに使う
+  today: string;
   // 下の端の目印が画面に近づいたとき（続きを読む）
   onLoadMore: () => void;
   // 「もう一度読む」を押したとき
@@ -35,6 +37,7 @@ export function RecordList({
   errorMessage,
   isFiltered,
   categories,
+  today,
   onLoadMore,
   onRetry,
   onDeleted,
@@ -83,6 +86,7 @@ export function RecordList({
           <RecordGrid
             cards={group.cards}
             categories={categories}
+            today={today}
             onDeleted={onDeleted}
           />
         </section>

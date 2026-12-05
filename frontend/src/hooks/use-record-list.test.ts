@@ -16,6 +16,7 @@ function card(id: number): RecordCardData {
     shopName: "スタバ",
     mainPhotoPath: null,
     photoCount: 0,
+    nickname: null,
     mainPhotoUrl: null,
   };
 }

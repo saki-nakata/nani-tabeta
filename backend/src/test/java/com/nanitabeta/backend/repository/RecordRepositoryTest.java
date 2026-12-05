@@ -1,11 +1,13 @@
 package com.nanitabeta.backend.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.nanitabeta.backend.data.FoodRecord;
 import com.nanitabeta.backend.data.RecordPhoto;
 import com.nanitabeta.backend.domain.RecordListCard;
 import com.nanitabeta.backend.domain.RecordListQuery;
+import com.nanitabeta.backend.domain.TimelineQuery;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -176,8 +178,8 @@ class RecordRepositoryTest {
   @Test
   @Sql("/sql/insert-records-for-list.sql")
   void 記録の一覧_カードに商品名と店名と分類が入り写真は入らないこと() {
-    RecordListCard expected =
-        new RecordListCard(4L, LocalDate.of(2026, 10, 24), 4, "Latte", 10L, "スタバ", null, null);
+    RecordListCard expected = new RecordListCard(4L, LocalDate.of(2026, 10, 24), 4, "Latte", 10L,
+        "スタバ", null, null, null);
 
     List<RecordListCard> actual = sut.searchRecordListCards(listQuery().limit(1).build());
 
@@ -420,5 +422,118 @@ class RecordRepositoryTest {
             .cursorEatenOn(LocalDate.of(2026, 10, 23)).cursorId(5L).build());
 
     assertThat(actual).extracting(RecordListCard::getId).containsExactly(2L, 1L);
+  }
+  // ここから下はタイムライン。insert-records-for-timeline.sql の並びは、全員で 8・6・5・3・2・1・4・7、
+  // Saki がログインしているときは 2・1・4・7
+
+  private TimelineQuery.TimelineQueryBuilder timelineQuery() {
+    return TimelineQuery.builder().limit(20);
+  }
+
+  @Test
+  @Sql("/sql/insert-records-for-timeline.sql")
+  void タイムライン_ゲストは全員の記録を食べた日の新しい順で同じ日はIDの大きい順に取得できること() {
+    List<RecordListCard> actual = sut.searchTimelineCards(timelineQuery().build());
+
+    assertThat(actual).extracting(RecordListCard::getId).containsExactly(8L, 6L, 5L, 3L, 2L, 1L, 4L,
+        7L);
+  }
+
+  @Test
+  @Sql("/sql/insert-records-for-timeline.sql")
+  void タイムライン_ログイン中はその人の記録を外して取得できること() {
+    List<RecordListCard> actual =
+        sut.searchTimelineCards(timelineQuery().loginUserId(USER_ID).build());
+
+    assertThat(actual).extracting(RecordListCard::getId).containsExactly(2L, 1L, 4L, 7L);
+  }
+
+  @Test
+  @Sql("/sql/insert-records-for-timeline.sql")
+  void タイムライン_ログイン中の人の記録は件数で絞る前に外すこと() {
+    // 新しい 4 件はすべて Saki の記録。件数（2 件）で絞ってから外すと、空になってしまう
+    List<RecordListCard> actual =
+        sut.searchTimelineCards(timelineQuery().loginUserId(USER_ID).limit(2).build());
+
+    assertThat(actual).extracting(RecordListCard::getId).containsExactly(2L, 1L);
+  }
+
+  @Test
+  @Sql("/sql/insert-records-for-timeline.sql")
+  void タイムライン_カードに記録を書いた人のニックネームと商品名と店名と分類が入り写真は入らないこと() {
+    List<RecordListCard> actual = sut.searchTimelineCards(timelineQuery().build());
+
+    RecordListCard expected = new RecordListCard(2L, LocalDate.of(2026, 11, 20), 4, "Latte", 10L,
+        "スタバ", null, null, "みどり");
+    assertThat(actual).filteredOn(card -> card.getId().equals(2L)).containsExactly(expected);
+    // 書いた人ごとのニックネーム（見ている人には関係ない）
+    assertThat(actual).extracting(RecordListCard::getId, RecordListCard::getNickname)
+        .contains(tuple(8L, "saki"), tuple(1L, "あお"), tuple(7L, "みどり"));
+  }
+
+  @Test
+  @Sql("/sql/insert-records-for-timeline.sql")
+  void タイムライン_cursorで同じ日の続きから読めること() {
+    // 記録3（2026-11-20）の続き → 同じ日でIDが小さい 2・1、そのあと前の日の 4・7
+    List<RecordListCard> actual = sut.searchTimelineCards(
+        timelineQuery().cursorEatenOn(LocalDate.of(2026, 11, 20)).cursorId(3L).build());
+
+    assertThat(actual).extracting(RecordListCard::getId).containsExactly(2L, 1L, 4L, 7L);
+  }
+
+  @Test
+  @Sql("/sql/insert-records-for-timeline.sql")
+  void タイムライン_ログイン中もcursorで続きから読めること() {
+    // ログイン中の 1 ページ目が 2・1 だったとき、記録1の続き → 4・7
+    List<RecordListCard> actual = sut.searchTimelineCards(timelineQuery().loginUserId(USER_ID)
+        .cursorEatenOn(LocalDate.of(2026, 11, 20)).cursorId(1L).build());
+
+    assertThat(actual).extracting(RecordListCard::getId).containsExactly(4L, 7L);
+  }
+
+  @Test
+  @Sql("/sql/insert-records-for-timeline.sql")
+  void タイムライン_分類で絞り込めること() {
+    // 分類4（からあげ棒）の記録：8・5・1・7
+    List<RecordListCard> actual = sut.searchTimelineCards(timelineQuery().categoryId(4L).build());
+
+    assertThat(actual).extracting(RecordListCard::getId).containsExactly(8L, 5L, 1L, 7L);
+  }
+
+  @Test
+  @Sql("/sql/insert-records-for-timeline.sql")
+  void タイムライン_業態で絞り込めること() {
+    // 業態9（カフェ＝スタバ）の記録：6・2
+    List<RecordListCard> actual = sut.searchTimelineCards(timelineQuery().shopKindId(9L).build());
+
+    assertThat(actual).extracting(RecordListCard::getId).containsExactly(6L, 2L);
+  }
+
+  @Test
+  @Sql("/sql/insert-records-for-timeline.sql")
+  void タイムライン_分類と業態とログイン中の人の除外を組み合わせられること() {
+    // 分類1（おにぎり）かつ業態1（コンビニ）は 3・4。Saki がログイン中なら、Saki の 3 を外して 4
+    List<RecordListCard> actual = sut.searchTimelineCards(
+        timelineQuery().loginUserId(USER_ID).categoryId(1L).shopKindId(1L).build());
+
+    assertThat(actual).extracting(RecordListCard::getId).containsExactly(4L);
+  }
+
+  @Test
+  @Sql("/sql/insert-records-for-timeline.sql")
+  void タイムライン_当てはまる記録がなければ空のリストを返すこと() {
+    List<RecordListCard> actual = sut.searchTimelineCards(timelineQuery().categoryId(99L).build());
+
+    assertThat(actual).isEmpty();
+  }
+
+  @Test
+  @Sql("/sql/insert-records-for-timeline.sql")
+  void 記録の一覧_タイムラインを足したあとも自分の記録だけでニックネームは入らないこと() {
+    // 自分の記録の一覧（searchRecordListCards）は今までどおり。ニックネームを読まないので null
+    List<RecordListCard> actual = sut.searchRecordListCards(listQuery().build());
+
+    assertThat(actual).extracting(RecordListCard::getId).containsExactly(8L, 6L, 5L, 3L);
+    assertThat(actual).extracting(RecordListCard::getNickname).containsOnlyNulls();
   }
 }

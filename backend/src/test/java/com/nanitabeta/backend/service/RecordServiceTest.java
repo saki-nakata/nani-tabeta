@@ -23,6 +23,7 @@ import com.nanitabeta.backend.domain.RecordListCursor;
 import com.nanitabeta.backend.domain.RecordListPage;
 import com.nanitabeta.backend.domain.RecordListQuery;
 import com.nanitabeta.backend.domain.RecordUpdateResult;
+import com.nanitabeta.backend.domain.TimelineQuery;
 import com.nanitabeta.backend.exception.ForbiddenException;
 import com.nanitabeta.backend.exception.InvalidCategoryException;
 import com.nanitabeta.backend.exception.InvalidPhotoPathException;
@@ -439,13 +440,14 @@ class RecordServiceTest {
 
   /** 一覧の SQL が返すカード（写真の項目はまだ入っていない） */
   private static RecordListCard card(Long id, LocalDate eatenOn) {
-    return new RecordListCard(id, eatenOn, 4, "からあげ棒", 4L, "セブンイレブン", null, null);
+    return new RecordListCard(id, eatenOn, 4, "からあげ棒", 4L, "セブンイレブン", null, null, null);
   }
 
   /** 写真をつなげたあとのカード */
   private static RecordListCard cardWithPhotos(Long id, LocalDate eatenOn, String mainPhotoPath,
       int photoCount) {
-    return new RecordListCard(id, eatenOn, 4, "からあげ棒", 4L, "セブンイレブン", mainPhotoPath, photoCount);
+    return new RecordListCard(id, eatenOn, 4, "からあげ棒", 4L, "セブンイレブン", mainPhotoPath, photoCount,
+        null);
   }
 
   /** Repository に渡した検索の条件を取り出す */
@@ -794,5 +796,103 @@ class RecordServiceTest {
     assertThatThrownBy(() -> sut.searchRecordList(USER_ID, null, null, 2025,
         LocalDate.of(2026, 11, 2), LocalDate.of(2026, 11, 2), null, null, 101))
         .isInstanceOf(InvalidSearchConditionException.class).hasMessage("件数は1〜100で指定してください。");
+  }
+  // ここから下はタイムライン
+
+  /** Repository に渡したタイムラインの検索の条件を取り出す */
+  private TimelineQuery capturedTimelineQuery() {
+    ArgumentCaptor<TimelineQuery> captor = ArgumentCaptor.forClass(TimelineQuery.class);
+    verify(repository).searchTimelineCards(captor.capture());
+    return captor.getValue();
+  }
+
+  @Test
+  void タイムライン_ゲストはログイン中の利用者をnullのまま渡し1件多く読むこと() {
+    when(repository.searchTimelineCards(any())).thenReturn(List.of());
+
+    sut.searchTimeline(null, null, null, null, null, 20);
+
+    TimelineQuery actual = capturedTimelineQuery();
+    assertThat(actual.getLoginUserId()).isNull();
+    assertThat(actual.getLimit()).isEqualTo(21); // 続きがあるかを確かめるため
+  }
+
+  @Test
+  void タイムライン_ログイン中の利用者と絞り込みとcursorをそのまま渡すこと() {
+    when(repository.searchTimelineCards(any())).thenReturn(List.of());
+
+    sut.searchTimeline(USER_ID, 4L, 1L, OCTOBER_20, 9L, 10);
+
+    TimelineQuery actual = capturedTimelineQuery();
+    assertThat(actual.getLoginUserId()).isEqualTo(USER_ID);
+    assertThat(actual.getCategoryId()).isEqualTo(4L);
+    assertThat(actual.getShopKindId()).isEqualTo(1L);
+    assertThat(actual.getCursorEatenOn()).isEqualTo(OCTOBER_20);
+    assertThat(actual.getCursorId()).isEqualTo(9L);
+    assertThat(actual.getLimit()).isEqualTo(11);
+    // 自分の記録の一覧の SQL は使わない
+    verify(repository, never()).searchRecordListCards(any());
+  }
+
+  @Test
+  void タイムライン_続きがある場合はlimit件だけ返し最後のカードから次の目印を作り写真を付けること() {
+    when(repository.searchTimelineCards(any()))
+        .thenReturn(List.of(card(12L, OCTOBER_24), card(9L, OCTOBER_20), card(7L, OCTOBER_20)));
+    when(repository.searchRecordPhotosByRecordIdList(List.of(12L, 9L)))
+        .thenReturn(List.of(new RecordPhoto(12L, PHOTO_1, 0)));
+    RecordListPage expected =
+        new RecordListPage(List.of(cardWithPhotos(12L, OCTOBER_24, PHOTO_1, 1),
+            cardWithPhotos(9L, OCTOBER_20, null, 0)), new RecordListCursor(OCTOBER_20, 9L));
+
+    RecordListPage actual = sut.searchTimeline(null, null, null, null, null, 2);
+
+    assertThat(actual).isEqualTo(expected);
+    // 確かめるために多く読んだ 1 件（記録 7）の写真は検索しないこと
+    verify(repository).searchRecordPhotosByRecordIdList(List.of(12L, 9L));
+  }
+
+  @Test
+  void タイムライン_続きがない場合は次の目印をnullにすること() {
+    when(repository.searchTimelineCards(any())).thenReturn(List.of(card(12L, OCTOBER_24)));
+    when(repository.searchRecordPhotosByRecordIdList(List.of(12L))).thenReturn(List.of());
+
+    RecordListPage actual = sut.searchTimeline(USER_ID, null, null, null, null, 20);
+
+    assertThat(actual.getRecords()).extracting(RecordListCard::getId).containsExactly(12L);
+    assertThat(actual.getNextCursor()).isNull();
+  }
+
+  @Test
+  void タイムライン_カードが0件の場合は写真を検索せず空の一覧を返すこと() {
+    when(repository.searchTimelineCards(any())).thenReturn(List.of());
+
+    RecordListPage actual = sut.searchTimeline(null, null, null, null, null, 20);
+
+    assertThat(actual).isEqualTo(new RecordListPage(List.of(), null));
+    verify(repository, never()).searchRecordPhotosByRecordIdList(any());
+  }
+
+  @Test
+  void タイムライン_分類IDが0の場合は例外を投げて検索しないこと() {
+    assertThatThrownBy(() -> sut.searchTimeline(null, 0L, null, null, null, 20))
+        .isInstanceOf(InvalidSearchConditionException.class);
+
+    verify(repository, never()).searchTimelineCards(any());
+  }
+
+  @Test
+  void タイムライン_cursorの片方だけ指定された場合は例外を投げて検索しないこと() {
+    assertThatThrownBy(() -> sut.searchTimeline(null, null, null, OCTOBER_20, null, 20))
+        .isInstanceOf(InvalidSearchConditionException.class).hasMessage(CONDITION_MESSAGE_CURSOR);
+
+    verify(repository, never()).searchTimelineCards(any());
+  }
+
+  @Test
+  void タイムライン_件数が範囲の外の場合は例外を投げて検索しないこと() {
+    assertThatThrownBy(() -> sut.searchTimeline(null, null, null, null, null, 101))
+        .isInstanceOf(InvalidSearchConditionException.class).hasMessage("件数は1〜100で指定してください。");
+
+    verify(repository, never()).searchTimelineCards(any());
   }
 }

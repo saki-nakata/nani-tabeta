@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/carousel";
 import { cn } from "@/lib/utils";
 import type { Category, ShopKind } from "@/types/master";
-import type { RecordListFilter } from "@/types/record";
+import type { RecordListFilter, TimelineFilter } from "@/types/record";
 import { Fragment, type ReactNode } from "react";
 import { TwemojiImage } from "@/components/twemoji-image";
 
@@ -181,14 +181,23 @@ const SHORT_SHOP_KIND_NAMES: Record<string, string> = {
   "スーパー・食品売場": "スーパー・食品",
 };
 
-// 記録の一覧の絞り込み（分類・業態・年）。それぞれ「すべて」か 1 つを選び、組み合わせて使う
-export function RecordFilters({
+type CategoryShopKindFiltersProps = {
+  // 今選んでいる分類・業態（記録の一覧の絞り込みのように、年も持った絞り込みをそのまま渡してもよい）
+  filter: TimelineFilter;
+  categories: Category[];
+  shopKinds: ShopKind[];
+  // 押したときに、新しい分類・業態を知らせる（年は知らないので、年を残すのは呼んだ側の役目）
+  onChange: (filter: TimelineFilter) => void;
+};
+
+// 分類・業態の 2 行だけの絞り込み。それぞれ「すべて」か 1 つを選び、組み合わせて使う
+// タイムラインはこれだけを使い、記録の一覧（RecordFilters）は、これに年の行を足して使う
+export function CategoryShopKindFilters({
   filter,
   categories,
   shopKinds,
-  years,
   onChange,
-}: RecordFiltersProps) {
+}: CategoryShopKindFiltersProps) {
   return (
     <div className="flex flex-col gap-3">
       <ScrollRow label="分類で絞り込む">
@@ -243,6 +252,27 @@ export function RecordFilters({
           />
         ))}
       </ScrollRow>
+    </div>
+  );
+}
+
+// 記録の一覧の絞り込み（分類・業態・年）。それぞれ「すべて」か 1 つを選び、組み合わせて使う
+export function RecordFilters({
+  filter,
+  categories,
+  shopKinds,
+  years,
+  onChange,
+}: RecordFiltersProps) {
+  return (
+    <div className="flex flex-col gap-3">
+      {/* 部品から届くのは分類・業態だけなので、今の絞り込み（年を含む）に重ねて、年を残したまま知らせる */}
+      <CategoryShopKindFilters
+        filter={filter}
+        categories={categories}
+        shopKinds={shopKinds}
+        onChange={(kindFilter) => onChange({ ...filter, ...kindFilter })}
+      />
 
       <ScrollRow label="年で絞り込む">
         <FilterButton

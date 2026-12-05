@@ -29,6 +29,7 @@ const cardWithoutPhoto: RecordListCard = {
   shopName: "セブンイレブン",
   mainPhotoPath: null,
   photoCount: 0,
+  nickname: null,
 };
 
 const cardWithPhoto: RecordListCard = {
@@ -40,6 +41,7 @@ const cardWithPhoto: RecordListCard = {
   shopName: "スタバ",
   mainPhotoPath: "u1/records/a.webp",
   photoCount: 1,
+  nickname: null,
 };
 
 const photoUrl = "https://example.supabase.co/public/photos/u1/records/a.webp";

@@ -39,8 +39,10 @@ export async function apiFetch<T>(
 }
 
 // ログインしていなくても呼べる GET の API（バックエンドの SecurityConfig で permitAll にしたもの）
+// タイムラインだけは、絞り込みと続きの目印を「?」のうしろに付けて呼ぶので、その形も許す
 const PUBLIC_GET_PATHS = [
   /^\/api\/records\/\d+$/,
+  /^\/api\/timeline(\?.*)?$/,
   /^\/api\/areas$/,
   /^\/api\/categories$/,
   /^\/api\/shop-kinds$/,
@@ -48,12 +50,16 @@ const PUBLIC_GET_PATHS = [
 
 export type PublicApiResult<T> = {
   data: T;
-  // ログインしていない人として読んだか（JWT を付けずに呼んだ、または JWT が無効で外して読み直した）
+  // ログインしていない人として読んだか（JWT を付けずに呼んだ、または JWT が無効で外して読んだ）
   isGuest: boolean;
+  // 読んだ人の ID（JWT を付けて読めたときは、確かめたその JWT の持ち主の ID＝sub。ゲストとして読んだときは null）
+  // 結果と同じ読みこみで決めるので、「だれとして読んだか」がずれない
+  loginUserId: string | null;
 };
 
 // ログインしていなくても見られる画面のために、GET の API を呼ぶ
-// ログインしていれば JWT を付ける。JWT が無効（期限切れなど）で 401 が返ったときだけ、JWT を外して 1 回だけ読み直す
+// ログインしていれば、JWT を確かめてから付けて呼ぶ。確かめられない（期限切れ・偽物）ときは、JWT を付けずに呼ぶ
+// JWT を付けて 401 が返ったときだけ、JWT を外して 1 回だけ読み直す
 export async function publicApiFetch<T>(
   path: string,
 ): Promise<PublicApiResult<T>> {
@@ -62,18 +68,37 @@ export async function publicApiFetch<T>(
   }
   const supabase = await createClient();
   const { data } = await supabase.auth.getSession();
-  const token = data.session?.access_token;
+  const session = data.session;
 
-  if (token) {
-    const response = await getFromApi(path, token);
-    // 401 以外（成功・404・403・500 など）は、読み直さずにそのまま結果かエラーにする
-    if (response.status !== 401) {
-      return { data: await readJson<T>(response), isGuest: false };
+  if (session) {
+    // これから送る JWT を確かめる（期限と署名）。session.user は Cookie から読んだだけで確かめていないので使わない
+    // 送るものと同じ JWT を渡すので、確かめた持ち主と、バックエンドが受け取る JWT の持ち主が必ず同じになる
+    // 認証のエラー（期限切れ・署名ちがいなど）は claimsData が null で返るので、下でゲストとして読む
+    // それ以外の例外（予期しない失敗）は getClaims が投げ直すので、ここで止まって失敗になる（ゲスト扱いにはしない）
+    const { data: claimsData } = await supabase.auth.getClaims(
+      session.access_token,
+    );
+    if (claimsData) {
+      const response = await getFromApi(path, session.access_token);
+      // 401 以外（成功・404・403・500 など）は、読み直さずにそのまま結果かエラーにする
+      // 確かめた直後でも、時刻のずれなどでバックエンドが受け取らないことがあるので、401 の読み直しは残す
+      if (response.status !== 401) {
+        return {
+          data: await readJson<T>(response),
+          isGuest: false,
+          // バックエンドも、同じ JWT の sub で「自分の記録を外すか」を決めている
+          loginUserId: claimsData.claims.sub,
+        };
+      }
     }
   }
-  // ログインしていない、または JWT が無効だった：JWT を付けずに 1 回だけ読む（失敗したら、そのエラーで終わる）
+  // ログインしていない、JWT を確かめられなかった、または 401 だった：JWT を付けずに 1 回だけ読む（失敗したら、そのエラーで終わる）
   const response = await getFromApi(path, null);
-  return { data: await readJson<T>(response), isGuest: true };
+  return {
+    data: await readJson<T>(response),
+    isGuest: true,
+    loginUserId: null,
+  };
 }
 
 // GET で API を呼ぶ（token が null なら JWT を付けない）
