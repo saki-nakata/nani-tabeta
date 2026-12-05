@@ -89,6 +89,35 @@
     LIMIT #{limit}
   </select>
 
+  <!-- タイムラインのカード（全員の記録。ログイン中なら、その人の記録を外す）
+       並びは食べた日の新しい順、同じ日は記録IDの大きい順。外すのは、件数（LIMIT）で絞る前（WHERE の中）で行う
+       記録した人のニックネームは users をつないで読む -->
+  <select id="searchTimelineCards" resultType="com.nanitabeta.backend.domain.RecordListCard">
+    SELECT records.id, records.eaten_on, records.rating, items.item_name, items.category_id, shops.shop_name,
+           users.nickname
+    FROM records
+      JOIN items ON items.id = records.item_id
+      JOIN shops ON shops.id = items.shop_id
+      JOIN users ON users.id = records.user_id
+    <where>
+    <if test="loginUserId != null">
+        records.user_id &lt;&gt; #{loginUserId}
+      </if>
+    <if test="categoryId != null">
+        AND items.category_id = #{categoryId}
+      </if>
+    <if test="shopKindId != null">
+        AND shops.shop_kind_id = #{shopKindId}
+      </if>
+    <if test="cursorEatenOn != null and cursorId != null">
+        AND (records.eaten_on &lt; #{cursorEatenOn}
+          OR (records.eaten_on = #{cursorEatenOn} AND records.id &lt; #{cursorId}))
+      </if>
+  </where>
+    ORDER BY records.eaten_on DESC, records.id DESC
+    LIMIT #{limit}
+  </select>
+
   <!-- 指定した記録たちの写真（記録ID・並び順の順。recordIdList は空にしない） -->
   <select
     id="searchRecordPhotosByRecordIdList"

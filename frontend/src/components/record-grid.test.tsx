@@ -26,6 +26,7 @@ function card(id: number, itemName: string): RecordCardData {
     shopName: "スタバ",
     mainPhotoPath: null,
     photoCount: 0,
+    nickname: null,
     mainPhotoUrl: null,
   };
 }
@@ -41,6 +42,7 @@ describe("RecordGrid", () => {
       <RecordGrid
         cards={[card(12, "抹茶ラテ"), card(9, "牛丼")]}
         categories={categories}
+        today="2026-12-02"
       />,
     );
 
@@ -53,6 +55,7 @@ describe("RecordGrid", () => {
       <RecordGrid
         cards={[card(12, "抹茶ラテ"), card(9, "牛丼")]}
         categories={categories}
+        today="2026-12-02"
         onDeleted={vi.fn()}
       />,
     );
@@ -70,6 +73,7 @@ describe("RecordGrid", () => {
       <RecordGrid
         cards={[card(12, "抹茶ラテ")]}
         categories={categories}
+        today="2026-12-02"
         onDeleted={vi.fn()}
       />,
     );
@@ -88,6 +92,7 @@ describe("RecordGrid", () => {
       <RecordGrid
         cards={[card(12, "抹茶ラテ"), card(9, "牛丼")]}
         categories={categories}
+        today="2026-12-02"
         onDeleted={onDeleted}
       />,
     );

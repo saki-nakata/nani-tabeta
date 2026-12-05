@@ -10,6 +10,7 @@ import com.nanitabeta.backend.domain.RecordListCursor;
 import com.nanitabeta.backend.domain.RecordListPage;
 import com.nanitabeta.backend.domain.RecordListQuery;
 import com.nanitabeta.backend.domain.RecordUpdateResult;
+import com.nanitabeta.backend.domain.TimelineQuery;
 import com.nanitabeta.backend.exception.ForbiddenException;
 import com.nanitabeta.backend.exception.InvalidSearchConditionException;
 import com.nanitabeta.backend.exception.RecordVersionConflictException;
@@ -117,18 +118,38 @@ public class RecordService {
         .shopKindId(shopKindId).eatenFrom(from).eatenTo(to).cursorEatenOn(cursorEatenOn)
         .cursorId(cursorId).limit(limit + 1) // 1件多く読み、続きがあるかを確かめる
         .build();
-    List<RecordListCard> cards = repository.searchRecordListCards(query);
+    return toRecordListPage(repository.searchRecordListCards(query), limit);
+  }
 
-    boolean hasNext = cards.size() > limit;
-    List<RecordListCard> pageCards = hasNext ? cards.subList(0, limit) : cards;
-    attachPhotos(pageCards);
+  /**
+   * タイムライン（全員の記録）を、カードの形で1回分（limit 件まで）取得します。
+   * <p>
+   * 並びは食べた日の新しい順、同じ日は記録IDの大きい順です。ログイン中の利用者を指定した場合は、その人の記録を外します（ゲストは全員の記録）。
+   * 続きがある場合は、続きを読むための目印（最後のカードの食べた日と記録ID）も返します。
+   * <p>
+   * カードと写真は2回に分けて取得するため、同じ時点の DB を読むよう、1つのトランザクション（REPEATABLE READ）で行います。
+   *
+   * @param loginUserId ログイン中の利用者のID（JWT の sub。ゲストの場合は null）
+   * @param categoryId 商品の分類ID（null の場合は絞り込まない）
+   * @param shopKindId 店の業態ID（null の場合は絞り込まない）
+   * @param cursorEatenOn 前回の最後のカードの食べた日（最初の読み込みは null）
+   * @param cursorId 前回の最後のカードの記録ID（最初の読み込みは null）
+   * @param limit 読む件数
+   * @return タイムラインの1回分
+   * @throws InvalidSearchConditionException 条件の値が正しくない場合
+   */
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public RecordListPage searchTimeline(String loginUserId, Long categoryId, Long shopKindId,
+      LocalDate cursorEatenOn, Long cursorId, int limit) {
+    // 分類・業態・cursor・件数の決まりは、記録の一覧と同じ（年と食べた日の範囲は、タイムラインにないので null）
+    validateRecordListCondition(categoryId, shopKindId, null, null, null, cursorEatenOn, cursorId,
+        limit);
 
-    RecordListCursor nextCursor = null;
-    if (hasNext) {
-      RecordListCard last = pageCards.getLast();
-      nextCursor = new RecordListCursor(last.getEatenOn(), last.getId());
-    }
-    return new RecordListPage(pageCards, nextCursor);
+    // 件数は 1 件多く読み、続きがあるかを確かめる
+    TimelineQuery query = TimelineQuery.builder().loginUserId(loginUserId).categoryId(categoryId)
+        .shopKindId(shopKindId).cursorEatenOn(cursorEatenOn).cursorId(cursorId).limit(limit + 1)
+        .build();
+    return toRecordListPage(repository.searchTimelineCards(query), limit);
   }
 
   /**
@@ -231,6 +252,26 @@ public class RecordService {
     if (id != null && id <= 0) {
       throw new InvalidSearchConditionException(name + "は1以上で指定してください。");
     }
+  }
+
+  /**
+   * limit より 1 件多く読んだカードから、一覧の1回分を作ります（写真も付けます）。
+   * <p>
+   * limit より多く読めた場合は、続きがあるので、limit 件にそろえて、最後のカードの食べた日と記録IDを続きの目印にします。 自分の記録の一覧とタイムラインで共通に使います。
+   *
+   * @param cards limit + 1 件まで読んだカード
+   * @param limit 1回分の件数
+   * @return 一覧の1回分（続きがない場合、続きの目印は null）
+   */
+  private RecordListPage toRecordListPage(List<RecordListCard> cards, int limit) {
+    boolean hasNext = cards.size() > limit;
+    List<RecordListCard> pageCards = hasNext ? cards.subList(0, limit) : cards;
+    attachPhotos(pageCards);
+
+    RecordListCursor nextCursor = hasNext
+        ? new RecordListCursor(pageCards.getLast().getEatenOn(), pageCards.getLast().getId())
+        : null;
+    return new RecordListPage(pageCards, nextCursor);
   }
 
   /**

@@ -4,6 +4,7 @@ import com.nanitabeta.backend.data.FoodRecord;
 import com.nanitabeta.backend.data.RecordPhoto;
 import com.nanitabeta.backend.domain.RecordListCard;
 import com.nanitabeta.backend.domain.RecordListQuery;
+import com.nanitabeta.backend.domain.TimelineQuery;
 import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -53,6 +54,17 @@ public interface RecordRepository {
    * @return 記録のカードの一覧（該当がない場合は空のリスト）
    */
   List<RecordListCard> searchRecordListCards(RecordListQuery query);
+
+  /**
+   * タイムラインのカードを、食べた日の新しい順（同じ日は記録IDの大きい順）に取得します。
+   * <p>
+   * 全員の記録を対象にします。ログイン中の利用者（loginUserId）を指定した場合は、その人の記録を、件数で絞る前に外します。 分類・業態・cursor
+   * を指定した場合は、その条件で絞ります。代表写真のパスと写真の枚数は入れません。
+   *
+   * @param query 検索の条件
+   * @return カードの一覧（記録した人のニックネームつき。該当がない場合は空のリスト）
+   */
+  List<RecordListCard> searchTimelineCards(TimelineQuery query);
 
   /**
    * 指定した記録たちの写真を、記録ID・並び順の順でまとめて取得します。

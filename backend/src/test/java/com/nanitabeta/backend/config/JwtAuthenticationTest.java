@@ -135,6 +135,18 @@ class JwtAuthenticationTest {
     verify(userService, never()).searchUser(any());
   }
 
+  @Test
+  void 有効期限が切れたJWTの場合はログインなしで使えるタイムラインでも401が返ること() throws Exception {
+    // JWT の確認は、どの API を呼ぶかを決める前に行うので、タイムラインの API を読みこまないこのテストでも確かめられる
+    Instant expired = Instant.now().minus(5, ChronoUnit.MINUTES);
+    String token = createJwt(SIGNING_KEY, ISSUER, "authenticated", expired);
+
+    mockMvc.perform(get("/api/timeline").header("Authorization", "Bearer " + token))
+        .andExpect(status().isUnauthorized());
+
+    verify(userRepository, never()).searchUser(any());
+  }
+
   // ここから下の 401 のテストは、ログインなしで使える API（/api/categories）に無効な JWT を付けたときのもの。
   // 「ログインなしで使える」は JWT がないときの話で、付いてきた無効な JWT は無視されずに 401 になる
 

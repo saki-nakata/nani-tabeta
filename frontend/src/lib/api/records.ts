@@ -13,6 +13,7 @@ import type {
   RecordListRange,
   RecordDeletion,
   RecordUpdateResult,
+  TimelineFilter,
 } from "@/types/record";
 
 export function registerRecord(input: RecordInput) {
@@ -107,4 +108,28 @@ export function searchRecordList(
 // ログイン中の人の記録がある年を、新しい順に読む（年の絞り込みの選択肢に使う）
 export function searchRecordYears() {
   return apiFetch<number[]>("/api/records/years");
+}
+
+// タイムライン（全員の記録）を、1 回分（20 件まで）読む（ログインしていなくてもよい）
+// ログイン中なら、その人の記録はバックエンドが外す。絞り込みが null の項目と、最初の読み込み（cursor が null）の目印は、パラメータを送らない
+// isGuest は、ログインしていない人として読んだか（画面が、ヘッダーと一覧の状態をそろえるのに使う）
+export function searchTimeline(
+  filter: TimelineFilter,
+  cursor: RecordListCursor | null,
+) {
+  const params = new URLSearchParams();
+  if (filter.categoryId !== null) {
+    params.set("categoryId", String(filter.categoryId));
+  }
+  if (filter.shopKindId !== null) {
+    params.set("shopKindId", String(filter.shopKindId));
+  }
+  if (cursor) {
+    params.set("cursorEatenOn", cursor.eatenOn);
+    params.set("cursorId", String(cursor.id));
+  }
+  const query = params.toString();
+  return publicApiFetch<RecordListPage>(
+    query ? `/api/timeline?${query}` : "/api/timeline",
+  );
 }

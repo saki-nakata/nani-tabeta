@@ -11,7 +11,7 @@ import org.springframework.security.web.SecurityFilterChain;
 /**
  * 認証の設定です。
  * <p>
- * Supabase Auth が発行した JWT を検証します。記録の詳細とマスタ（エリア・分類・業態）の取得は、ログインしていなくても使えます。 ユーザー登録（POST
+ * Supabase Auth が発行した JWT を検証します。記録の詳細・タイムライン・マスタ（エリア・分類・業態）の取得は、ログインしていなくても使えます。 ユーザー登録（POST
  * /api/users）はログインしていれば使えます。それ以外の API は users に登録済みの利用者だけが使えます。
  * <p>
  * ログインしていなくても使える API でも、無効な JWT（期限切れなど）が付いていれば 401 になります。
@@ -37,9 +37,9 @@ public class SecurityConfig {
   public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
     http.authorizeHttpRequests(auth -> auth
         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll() // 誰でも
-        // 記録の詳細（ID が数字のときだけ）とマスタの取得は、ログインしていなくても使える
-        .requestMatchers(HttpMethod.GET, "/api/records/{id:\\d+}", "/api/areas", "/api/categories",
-            "/api/shop-kinds")
+        // 記録の詳細（ID が数字のときだけ）・タイムライン・マスタの取得は、ログインしていなくても使える
+        .requestMatchers(HttpMethod.GET, "/api/records/{id:\\d+}", "/api/timeline", "/api/areas",
+            "/api/categories", "/api/shop-kinds")
         .permitAll()
         // ユーザー登録は、JWT があれば登録前でも可
         .requestMatchers(HttpMethod.POST, "/api/users").authenticated()

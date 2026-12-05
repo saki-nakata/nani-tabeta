@@ -61,6 +61,8 @@ export type RecordListCard = {
   shopName: string;
   mainPhotoPath: string | null;
   photoCount: number;
+  // 記録した人のニックネーム（タイムラインのときだけ。自分の記録の一覧では null）
+  nickname: string | null;
 };
 
 // 記録の一覧の続きを読むための目印（前回の最後のカードの食べた日と記録 ID）
@@ -80,6 +82,12 @@ export type RecordListFilter = {
   categoryId: number | null;
   shopKindId: number | null;
   year: number | null;
+};
+
+// タイムラインの絞り込み。null の項目は「すべて」（パラメータを送らない）。年の絞り込みは置かない
+export type TimelineFilter = {
+  categoryId: number | null;
+  shopKindId: number | null;
 };
 
 // 記録の一覧の 1 マス分を、画面に出す形にしたもの（代表写真の表示用の URL を足した）

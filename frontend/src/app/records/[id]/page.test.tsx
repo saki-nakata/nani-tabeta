@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { RecordDetail } from "@/types/record";
 import type { User } from "@/types/user";
@@ -94,8 +94,11 @@ async function renderPage(id = "12") {
 }
 
 // 「自分の記録」の札と、編集・削除のボタンが出ていること
+// 札は本文（main）の中で探す（ヘッダーの入口にも「自分の記録」のリンクがあるため）
 function expectMyRecord() {
-  expect(screen.getByText("自分の記録")).toBeDefined();
+  expect(
+    within(screen.getByRole("main")).getByText("自分の記録"),
+  ).toBeDefined();
   expect(screen.queryByText(/記録した人：/)).toBeNull();
   expect(screen.getByRole("link", { name: "編集" })).toBeDefined();
   expect(screen.getByRole("button", { name: "削除" })).toBeDefined();
@@ -104,7 +107,7 @@ function expectMyRecord() {
 // 「記録した人：○○」が出ていて、「自分の記録」の札と、編集・削除のボタンが出ていないこと
 function expectSomeoneElsesRecord(nickname: string) {
   expect(screen.getByText(`記録した人：${nickname}`)).toBeDefined();
-  expect(screen.queryByText("自分の記録")).toBeNull();
+  expect(within(screen.getByRole("main")).queryByText("自分の記録")).toBeNull();
   expect(screen.queryByRole("link", { name: "編集" })).toBeNull();
   expect(screen.queryByRole("button", { name: "削除" })).toBeNull();
 }
@@ -194,6 +197,19 @@ describe("記録の詳細の画面", () => {
     expectSomeoneElsesRecord("saki");
     // 読み直した結果は、ヘッダーにも反映する（ブラウザではログインしていても、ゲストとして扱う）
     expectHeaderForGuest();
+  });
+
+  test("ヘッダーの入口は、どちらにも現在のページの印を付けないこと（詳細はどちらの一覧からも開くため）", async () => {
+    searchMe.mockResolvedValue(saki);
+
+    await renderPage();
+
+    const navigation = within(
+      screen.getByRole("navigation", { name: "画面の切りかえ" }),
+    );
+    for (const link of navigation.getAllByRole("link")) {
+      expect(link.hasAttribute("aria-current")).toBe(false);
+    }
   });
 
   test("記録が見つからなければ、見つからないの画面にすること", async () => {

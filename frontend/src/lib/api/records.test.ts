@@ -15,6 +15,7 @@ import {
   updateRecord,
   searchRecordList,
   searchRecordYears,
+  searchTimeline,
 } from "./records";
 
 // 本物の ApiError は使い、apiFetch と publicApiFetch だけを偽物に差し替える
@@ -290,6 +291,7 @@ describe("searchRecordList", () => {
         shopName: "スタバ",
         mainPhotoPath: null,
         photoCount: 0,
+        nickname: null,
       },
     ],
     nextCursor: { eatenOn: "2026-10-25", id: 13 },
@@ -403,5 +405,45 @@ describe("searchRecordYears", () => {
 
     expect(actual).toEqual([2026, 2025]);
     expect(apiFetch).toHaveBeenCalledWith("/api/records/years");
+  });
+});
+
+describe("searchTimeline", () => {
+  const page = { records: [], nextCursor: null };
+
+  test("絞り込みもcursorもないときは、ログインしていなくても読める呼び方で GET /api/timeline だけを呼び、結果と isGuest をそのまま返すこと", async () => {
+    const expected = { data: page, isGuest: true };
+    publicApiFetch.mockResolvedValue(expected);
+
+    const actual = await searchTimeline(
+      { categoryId: null, shopKindId: null },
+      null,
+    );
+
+    expect(actual).toEqual(expected);
+    expect(publicApiFetch).toHaveBeenCalledWith("/api/timeline");
+    // ログインが必要な呼び方は使わない
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  test("絞り込みとcursorを、パラメータにして呼ぶこと", async () => {
+    publicApiFetch.mockResolvedValue({ data: page, isGuest: false });
+
+    await searchTimeline(
+      { categoryId: 4, shopKindId: 1 },
+      { eatenOn: "2026-11-20", id: 3 },
+    );
+
+    expect(publicApiFetch).toHaveBeenCalledWith(
+      "/api/timeline?categoryId=4&shopKindId=1&cursorEatenOn=2026-11-20&cursorId=3",
+    );
+  });
+
+  test("選んでいない絞り込みは、パラメータを送らないこと", async () => {
+    publicApiFetch.mockResolvedValue({ data: page, isGuest: false });
+
+    await searchTimeline({ categoryId: null, shopKindId: 9 }, null);
+
+    expect(publicApiFetch).toHaveBeenCalledWith("/api/timeline?shopKindId=9");
   });
 });

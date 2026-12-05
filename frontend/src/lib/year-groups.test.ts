@@ -13,6 +13,7 @@ function card(id: number, eatenOn: string): RecordCardData {
     shopName: "セブンイレブン",
     mainPhotoPath: null,
     photoCount: 0,
+    nickname: null,
     mainPhotoUrl: null,
   };
 }

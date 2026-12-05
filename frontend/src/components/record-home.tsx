@@ -72,6 +72,7 @@ export function RecordHome({
         errorMessage={todayList.errorMessage}
         isFiltered={isFiltered(filter)}
         categories={categories}
+        today={today}
         onLoadMore={() => todayList.loadMore(filter)}
         onRetry={() => todayList.retry(filter)}
         onDeleted={todayList.removeDeletedCard}
@@ -89,6 +90,7 @@ export function RecordHome({
           errorMessage={historyList.errorMessage}
           isFiltered={isFiltered(filter)}
           categories={categories}
+          today={today}
           onLoadMore={loadMoreHistory}
           onRetry={() => historyList.retry(filter)}
           onDeleted={historyList.removeDeletedCard}

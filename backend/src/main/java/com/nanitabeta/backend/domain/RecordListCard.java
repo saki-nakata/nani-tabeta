@@ -9,9 +9,9 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * 記録の一覧のカード（一覧の1件分）です。
+ * 記録の一覧のカード（一覧の1件分）です。自分の記録の一覧と、タイムラインで使います。
  * <p>
- * 代表写真のパスと写真の枚数は、一覧の SQL では取らず、写真を別に取得したあとで入れます。
+ * 代表写真のパスと写真の枚数は、一覧の SQL では取らず、写真を別に取得したあとで入れます。 記録した人のニックネームは、タイムラインのときだけ入れます（自分の記録の一覧では null）。
  */
 @Schema(description = "記録の一覧のカード（一覧の1件分）")
 @Getter
@@ -47,4 +47,8 @@ public class RecordListCard {
   @Schema(description = "写真の枚数（写真がない場合は 0）", example = "3",
       requiredMode = Schema.RequiredMode.REQUIRED)
   private Integer photoCount;
+
+  @Schema(description = "記録した人のニックネーム（タイムラインのときだけ。自分の記録の一覧では null）", example = "saki")
+  private String nickname;
+
 }

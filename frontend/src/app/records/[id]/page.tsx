@@ -80,7 +80,7 @@ export default async function RecordPage({
 
   return (
     <>
-      <AppHeader isGuest={isGuest} />
+      <AppHeader isGuest={isGuest} activePage={null} />
       <main className="flex flex-1 flex-col items-center px-4 py-8">
         <article className="flex w-full max-w-md flex-col gap-6">
           <div className="flex flex-col gap-1">

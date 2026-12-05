@@ -18,6 +18,9 @@ type TodayRecordsProps = {
   isFiltered: boolean;
   // 分類の一覧（写真がない記録に、分類の絵文字を出すため）
   categories: Category[];
+  // 日本時間の今日（"2026-12-02" の形。page.tsx で 1 回だけ決めたもの）
+  // カードの日付に年を付けるかを決めるのに使う（この欄は今日の記録だけなので、いつも年なしになる）
+  today: string;
   // 「今日の記録をもっと見る」を押したとき
   onLoadMore: () => void;
   // 「もう一度読む」を押したとき
@@ -36,6 +39,7 @@ export function TodayRecords({
   errorMessage,
   isFiltered,
   categories,
+  today,
   onLoadMore,
   onRetry,
   onDeleted,
@@ -58,6 +62,7 @@ export function TodayRecords({
         <RecordGrid
           cards={cards}
           categories={categories}
+          today={today}
           onDeleted={onDeleted}
         />
       )}
