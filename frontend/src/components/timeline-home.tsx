@@ -21,7 +21,7 @@ type TimelineHomeProps = {
   shopKinds: ShopKind[];
 };
 
-// タイムラインの画面（/timeline）の中身。絞り込みを持ち、上の絞り込みと下の一覧をつなぐ
+// タイムラインの画面（/timeline）の中身。絞り込みと、日ごとの開閉を持ち、上の絞り込みと下の一覧をつなぐ
 // 読みこみは useTimeline に任せ、ここでは「いつ読むか」（絞り込みの変更・続き・やり直し）だけを決める
 
 export function TimelineHome({
@@ -33,15 +33,34 @@ export function TimelineHome({
 }: TimelineHomeProps) {
   // 今選んでいる絞り込み（上の絞り込みのボタンと、下の一覧の続き・やり直しの両方で使うので、親のここで持つ）
   const [filter, setFilter] = useState(ALL_TIMELINE_FILTER);
+  // 閉じている日（食べた日の集まり）。最初は空＝全部開いている
+  // 保存はしないので、画面を読み直すと全部開いた状態に戻る
+  const [closedDays, setClosedDays] = useState<Set<string>>(new Set());
   const timeline = useTimeline(initialResult, initialLoginUserId);
   // 続きを読む関数だけを取り出す（timeline は毎回新しい入れ物なので、下の useCallback の依存に入れると毎回作り直しになる）
   const loadMoreTimelinePages = timeline.loadMore;
 
   // 絞り込みを変えたら、新しい絞り込みで最初から読み直す（前の絞り込みの返事は、useTimeline が捨てる）
   // filter はまだ押す前の値なので、読み直しには newFilter を渡す
+  // 閉じた日も空にして、全部開いた状態に戻す（絞り込み中から「すべて」に戻したときも、全部開いて見出しが出る）
   function changeFilter(newFilter: TimelineFilter) {
     setFilter(newFilter);
+    setClosedDays(new Set());
     timeline.reload(newFilter);
+  }
+
+  // 日付の見出しを押したとき。閉じている日なら開き、開いている日なら閉じる
+  // 中身を書きかえた Set を渡しても React は変わったと気づかないので、写しを作ってから入れ替える
+  function toggleDay(eatenOn: string) {
+    setClosedDays((oldClosedDays) => {
+      const newClosedDays = new Set(oldClosedDays);
+      if (newClosedDays.has(eatenOn)) {
+        newClosedDays.delete(eatenOn);
+      } else {
+        newClosedDays.add(eatenOn);
+      }
+      return newClosedDays;
+    });
   }
 
   // 一覧の無限スクロール用。一覧は絞り込みを知らないので、今の絞り込みを付けて頼む
@@ -66,6 +85,8 @@ export function TimelineHome({
         errorMessage={timeline.errorMessage}
         isFiltered={isTimelineFiltered(filter)}
         categories={categories}
+        closedDays={closedDays}
+        onToggleDay={toggleDay}
         onLoadMore={loadMore}
         onRetry={() => timeline.retry(filter)}
       />

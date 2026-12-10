@@ -1,9 +1,11 @@
 "use client";
 
+import { ChevronDownIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { RecordGrid } from "@/components/record-grid";
 import { Button } from "@/components/ui/button";
 import { groupByDay } from "@/lib/day-groups";
+import { cn } from "@/lib/utils";
 import type { Category } from "@/types/master";
 import type { RecordCardData } from "@/types/record";
 
@@ -22,6 +24,11 @@ type TimelineListProps = {
   isFiltered: boolean;
   // 分類の一覧（写真がない記録に、分類の絵文字を出すため）
   categories: Category[];
+  // 閉じている日（食べた日 "2026-12-02" の集まり。入っていない日は開いている）
+  // 絞り込みを変えたら全部開くため、開閉の状態は絞り込みを持つ親（TimelineHome）が持つ
+  closedDays: Set<string>;
+  // 日付の見出しを押したとき（その日を開く・閉じる）
+  onToggleDay: (eatenOn: string) => void;
   // 下の端の目印が画面に近づいたとき（続きを読む）
   onLoadMore: () => void;
   // 「もう一度読む」を押したとき
@@ -29,6 +36,7 @@ type TimelineListProps = {
 };
 
 // タイムラインの一覧。食べた日が変わる所に見出し（今日・昨日・11月20日(金)…）を入れ、下まで来たら続きを読む
+// 見出しを押すと、その日のカードを閉じる・開く（見終わった日を閉じて、次の日へ進みやすくするため）
 // 絞り込み中は見出しを入れず、カードを続けて並べる（見出しが多すぎて 1 枚ずつ区切られ、見づらくなるため）
 // 記録の一覧の「これまでの記録」（RecordList）と同じ作りで、見出しが日ごとなのと、編集・削除を出さない所がちがう
 export function TimelineList({
@@ -39,6 +47,8 @@ export function TimelineList({
   errorMessage,
   isFiltered,
   categories,
+  closedDays,
+  onToggleDay,
   onLoadMore,
   onRetry,
 }: TimelineListProps) {
@@ -63,6 +73,26 @@ export function TimelineList({
     return () => observer.disconnect();
   }, [onLoadMore, hasMore, errorMessage]);
 
+  // 見出しを押したとき。その日を開く・閉じるのを親に頼む
+  // 見出しが上に貼りついた状態で閉じるときは、先にその日の先頭（見出し）まで戻してから閉じる
+  // 閉じるとカードが消えて見出しだけになるので、閉じた見出しが画面のいちばん上、すぐ下に次の日が来る
+  // （何もしないと、閉じた見出しが画面の上で切れたり、ブラウザが位置を合わせ直して前の日まで戻ったりする）
+  function handleToggleDay(
+    eatenOn: string,
+    isOpen: boolean,
+    button: HTMLButtonElement,
+  ) {
+    const section = button.closest("section");
+    // 閉じる前に、その日のまとまりの先頭まで戻すか
+    // 今から閉じる日の見出しが、上に貼りついているとき（その日のまとまりの上の端が、画面より上にある）だけ戻す
+    const shouldScrollToDaySection =
+      isOpen && section !== null && section.getBoundingClientRect().top < 0;
+    if (shouldScrollToDaySection) {
+      section.scrollIntoView({ block: "start" });
+    }
+    onToggleDay(eatenOn);
+  }
+
   // 読んだ分ぜんぶのカードから区切るので、ページの境目で同じ日が続いても、見出しは 1 回だけになる
   const dayGroups = groupByDay(cards, today);
   // 読み終わって 1 件もない（読み込み中・失敗は、0 件とは別に出す）
@@ -85,18 +115,60 @@ export function TimelineList({
         ? cards.length > 0 && (
             <RecordGrid cards={cards} categories={categories} today={today} />
           )
-        : dayGroups.map((group) => (
-            <section key={group.eatenOn} className="flex flex-col gap-2">
-              <h2 className="text-sm font-bold text-muted-foreground">
-                {group.label}
-              </h2>
-              <RecordGrid
-                cards={group.cards}
-                categories={categories}
-                today={today}
-              />
-            </section>
-          ))}
+        : dayGroups.map((group) => {
+            // 開いているか（閉じている日に入っていなければ開いている。最初はどの日も開いている）
+            // 食べた日で覚えるので、閉じた日に続きのカードが届いても閉じたまま
+            const isOpen = !closedDays.has(group.eatenOn);
+            // 見出しのボタンと、開け閉めするカードの並びを結ぶ ID
+            const dayCardsId = `timeline-day-${group.eatenOn}`;
+            return (
+              <section key={group.eatenOn} className="flex flex-col gap-2">
+                {/* 見出し（h2）は残し、中をボタンにする（見出しで飛ぶ読み上げの使い方を残すため） */}
+                {/* aria-expanded で開いているかを、aria-controls でどこを開け閉めするかを読み上げに伝える */}
+                {/* sticky：スクロールしても、その日のカードが画面にあるあいだは見出しが上に残る（次の日の見出しが来たら入れ替わる） */}
+                {/* 下のカードが透けないように背景をぬり、写真より前に出す */}
+                <h2 className="sticky top-0 z-10 bg-background">
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    aria-controls={dayCardsId}
+                    onClick={(event) =>
+                      handleToggleDay(
+                        group.eatenOn,
+                        isOpen,
+                        event.currentTarget,
+                      )
+                    }
+                    className="flex w-full items-center gap-1 rounded-sm py-2 text-left text-sm font-bold text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+                  >
+                    {/* 開いているときは下向き、閉じているときは右向きの矢印（読み上げには aria-expanded で伝えるので隠す） */}
+                    <ChevronDownIcon
+                      aria-hidden="true"
+                      className={cn(
+                        "size-4 transition-transform motion-reduce:transition-none",
+                        !isOpen && "-rotate-90",
+                      )}
+                    />
+                    {group.label}
+                  </button>
+                </h2>
+                {/* 閉じている日は hidden で隠す（画面にも読み上げにも出ず、Tab でカードへ移らない） */}
+                {/* 消さずに隠すので、aria-controls の行き先がいつもあり、開け閉めで画像の要素を作り直さない（画像の通信を止める仕組みではない） */}
+                {/* scroll-mt-12：キーボードで上のカードへ戻ったとき、ブラウザがカードを上に貼りついた見出しの下に隠さないよう、見出しの高さより少し多く空けて止める */}
+                <div
+                  id={dayCardsId}
+                  hidden={!isOpen}
+                  className="[&_a]:scroll-mt-12"
+                >
+                  <RecordGrid
+                    cards={group.cards}
+                    categories={categories}
+                    today={today}
+                  />
+                </div>
+              </section>
+            );
+          })}
 
       <div ref={scrollMarkerRef} />
 
