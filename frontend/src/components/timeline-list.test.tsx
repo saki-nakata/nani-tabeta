@@ -73,8 +73,9 @@ const cards = [
   card(6, "2026-11-28", "からあげ棒"),
 ];
 
-// 何も指定しなければ、読めて続きがある状態
+// 何も指定しなければ、読めて続きがあり、どの日も開いている状態
 function renderList(props: Partial<Parameters<typeof TimelineList>[0]> = {}) {
+  const onToggleDay = props.onToggleDay ?? vi.fn();
   const onLoadMore = props.onLoadMore ?? vi.fn();
   const onRetry = props.onRetry ?? vi.fn();
   const view = render(
@@ -86,12 +87,28 @@ function renderList(props: Partial<Parameters<typeof TimelineList>[0]> = {}) {
       errorMessage={null}
       isFiltered={false}
       categories={categories}
+      closedDays={new Set()}
       {...props}
+      onToggleDay={onToggleDay}
       onLoadMore={onLoadMore}
       onRetry={onRetry}
     />,
   );
-  return { ...view, onLoadMore, onRetry };
+  return { ...view, onToggleDay, onLoadMore, onRetry };
+}
+
+// その日の見出しのまとまり（section）の中を探す
+function daySection(label: string) {
+  return within(
+    screen.getByRole("heading", { level: 2, name: label }).closest("section")!,
+  );
+}
+
+// その日の見出しの、開け閉めのボタン
+function dayButton(label: string) {
+  return within(
+    screen.getByRole("heading", { level: 2, name: label }),
+  ).getByRole("button", { name: label });
 }
 
 beforeEach(() => {
@@ -162,6 +179,160 @@ describe("TimelineList", () => {
 
       expect(screen.queryByRole("list")).toBeNull();
       expect(screen.getByText("この条件の記録はありません")).toBeDefined();
+    });
+
+    test("見出しがないので、開け閉めのボタンも出さないこと（閉じている日を受け取っていても、全部のカードを出す）", () => {
+      renderList({ isFiltered: true, closedDays: new Set(["2026-12-02"]) });
+
+      expect(screen.queryAllByRole("button")).toHaveLength(0);
+      expect(screen.getAllByRole("listitem")).toHaveLength(4);
+    });
+  });
+
+  describe("日ごとの開閉", () => {
+    test("見出し（h2）の中が、その日の名前のボタンになっていて、件数は出さないこと", () => {
+      renderList();
+
+      const headings = screen.getAllByRole("heading", { level: 2 });
+      headings.forEach((heading) => {
+        const button = within(heading).getByRole("button");
+        // ボタンの名前は見出しの文字だけ（「今日 2件」のような件数を付けない）
+        expect(button.textContent).toBe(heading.textContent);
+      });
+      expect(dayButton("今日").textContent).toBe("今日");
+    });
+
+    test("最初はどの日も開いていて、ボタンが開いていることと、開け閉めするカードの並びを読み上げに伝えること", () => {
+      renderList();
+
+      ["今日", "昨日", "11月28日(土)"].forEach((label) => {
+        expect(dayButton(label).getAttribute("aria-expanded")).toBe("true");
+      });
+      // aria-controls が指す所に、その日のカードがある
+      const controlsId = dayButton("今日").getAttribute("aria-controls")!;
+      const todayCards = within(document.getElementById(controlsId)!);
+      expect(todayCards.getByText("抹茶ラテ")).toBeDefined();
+      expect(todayCards.getByText("牛丼")).toBeDefined();
+      expect(todayCards.queryByText("おにぎり")).toBeNull();
+    });
+
+    test("見出しのボタンを押すと、その日の食べた日を知らせること（クリック・Enter・Space のどれでも）", async () => {
+      const { onToggleDay } = renderList();
+
+      await userEvent.click(dayButton("昨日"));
+      expect(onToggleDay).toHaveBeenLastCalledWith("2026-12-01");
+
+      dayButton("今日").focus();
+      await userEvent.keyboard("{Enter}");
+      expect(onToggleDay).toHaveBeenLastCalledWith("2026-12-02");
+
+      dayButton("11月28日(土)").focus();
+      await userEvent.keyboard(" ");
+      expect(onToggleDay).toHaveBeenLastCalledWith("2026-11-28");
+
+      expect(onToggleDay).toHaveBeenCalledTimes(3);
+    });
+
+    test("閉じている日は、見出しを残してカードを隠し、ほかの日は開いたままにすること", () => {
+      renderList({ closedDays: new Set(["2026-12-02"]) });
+
+      expect(dayButton("今日").getAttribute("aria-expanded")).toBe("false");
+      expect(daySection("今日").queryAllByRole("listitem")).toHaveLength(0);
+      const controlsId = dayButton("今日").getAttribute("aria-controls")!;
+      expect(document.getElementById(controlsId)!.hidden).toBe(true);
+
+      expect(dayButton("昨日").getAttribute("aria-expanded")).toBe("true");
+      expect(daySection("昨日").getAllByRole("listitem")).toHaveLength(1);
+    });
+
+    test("閉じている日のカードには、Tab で移らないこと（次の Tab は次の日の見出しへ）", async () => {
+      renderList({ closedDays: new Set(["2026-12-02"]) });
+
+      dayButton("今日").focus();
+      await userEvent.tab();
+
+      expect(document.activeElement).toBe(dayButton("昨日"));
+    });
+
+    describe("貼りついた見出しを閉じたときの位置", () => {
+      // テスト用のブラウザ（jsdom）では位置がいつも 0 で、スクロールの機能もないので、その日のまとまりの位置とスクロールを偽物にする
+      // top：その日のまとまりの上の端が、画面の上の端から何 px か（マイナスなら画面より上＝見出しが上に貼りついている）
+      function fakeDaySection(label: string, top: number) {
+        const section = screen
+          .getByRole("heading", { level: 2, name: label })
+          .closest("section")!;
+        section.getBoundingClientRect = () => ({ top }) as DOMRect;
+        const scrollIntoView = vi.fn();
+        section.scrollIntoView = scrollIntoView;
+        return scrollIntoView;
+      }
+
+      test("見出しが上に貼りついている日を閉じるときは、先にその日の先頭を画面のいちばん上に合わせてから、閉じるのを知らせること", async () => {
+        const { onToggleDay } = renderList();
+        const scrollIntoView = fakeDaySection("今日", -1000);
+
+        await userEvent.click(dayButton("今日"));
+
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" });
+        expect(onToggleDay).toHaveBeenCalledWith("2026-12-02");
+        // 採用した順番（先に戻してから閉じる）になっていること
+        expect(scrollIntoView.mock.invocationCallOrder[0]).toBeLessThan(
+          vi.mocked(onToggleDay).mock.invocationCallOrder[0],
+        );
+      });
+
+      test("見出しが画面の中にある日を閉じるときは、スクロールしないこと", async () => {
+        const { onToggleDay } = renderList();
+        const scrollIntoView = fakeDaySection("昨日", 300);
+
+        await userEvent.click(dayButton("昨日"));
+
+        expect(scrollIntoView).not.toHaveBeenCalled();
+        expect(onToggleDay).toHaveBeenCalledWith("2026-12-01");
+      });
+
+      test("閉じている日を開くときは、上の端が画面より上でもスクロールしないこと", async () => {
+        const { onToggleDay } = renderList({
+          closedDays: new Set(["2026-12-02"]),
+        });
+        const scrollIntoView = fakeDaySection("今日", -1000);
+
+        await userEvent.click(dayButton("今日"));
+
+        expect(scrollIntoView).not.toHaveBeenCalled();
+        expect(onToggleDay).toHaveBeenCalledWith("2026-12-02");
+      });
+    });
+
+    test("閉じている日に、続きの読みこみで同じ日のカードが届いても、閉じたままにすること", () => {
+      const closedDays = new Set(["2026-11-28"]);
+      const { rerender, onToggleDay, onLoadMore, onRetry } = renderList({
+        closedDays,
+      });
+
+      rerender(
+        <TimelineList
+          cards={[...cards, card(5, "2026-11-28", "肉まん")]}
+          today={TODAY}
+          hasMore={true}
+          isLoading={false}
+          errorMessage={null}
+          isFiltered={false}
+          categories={categories}
+          closedDays={closedDays}
+          onToggleDay={onToggleDay}
+          onLoadMore={onLoadMore}
+          onRetry={onRetry}
+        />,
+      );
+
+      expect(dayButton("11月28日(土)").getAttribute("aria-expanded")).toBe(
+        "false",
+      );
+      expect(
+        daySection("11月28日(土)").queryAllByRole("listitem"),
+      ).toHaveLength(0);
     });
   });
 
@@ -249,6 +420,8 @@ describe("TimelineList", () => {
           errorMessage={null}
           isFiltered={false}
           categories={categories}
+          closedDays={new Set()}
+          onToggleDay={vi.fn()}
           onLoadMore={onLoadMore}
           onRetry={onRetry}
         />,
@@ -257,6 +430,43 @@ describe("TimelineList", () => {
       expect(firstObserver.disconnect).toHaveBeenCalledTimes(1);
       // 新しい見張りは始めない
       expect(observers).toHaveLength(1);
+    });
+
+    test("続きを読むたびに見張りを作り直すので、届いたのが閉じた日のカードだけで目印が画面に入ったままでも、続きを読み続けること", () => {
+      // ブラウザの見張り番は、見張りを始めたときに「今、画面に入っているか」を 1 回知らせる
+      // 続きを読むと続きの目印が変わり、onLoadMore が新しくなるので、見張りが作り直されてもう一度知らされる
+      const closedDays = new Set(["2026-12-02", "2026-12-01", "2026-11-28"]);
+      const firstLoadMore = vi.fn();
+      const { rerender, onRetry } = renderList({
+        closedDays,
+        onLoadMore: firstLoadMore,
+      });
+      const firstObserver = observers[0];
+      scrollMarkerIntersects(true);
+      expect(firstLoadMore).toHaveBeenCalledTimes(1);
+
+      // 届いたのは、閉じている 11/28 のカードだけ（画面の高さは変わらない）
+      const secondLoadMore = vi.fn();
+      rerender(
+        <TimelineList
+          cards={[...cards, card(5, "2026-11-28", "肉まん")]}
+          today={TODAY}
+          hasMore={true}
+          isLoading={false}
+          errorMessage={null}
+          isFiltered={false}
+          categories={categories}
+          closedDays={closedDays}
+          onToggleDay={vi.fn()}
+          onLoadMore={secondLoadMore}
+          onRetry={onRetry}
+        />,
+      );
+
+      expect(firstObserver.disconnect).toHaveBeenCalledTimes(1);
+      expect(observers).toHaveLength(2);
+      scrollMarkerIntersects(true);
+      expect(secondLoadMore).toHaveBeenCalledTimes(1);
     });
   });
 });

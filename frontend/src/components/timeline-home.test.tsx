@@ -14,17 +14,23 @@ vi.mock("@/app/records/[id]/actions", () => ({ removeRecord: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 // 一覧の見張り番（IntersectionObserver）の偽物。「目印が画面に入った」をテストから起こせるようにする
+// 絞り込みの横に動く行（Embla Carousel）も見張り番を作るので、一覧の見張り番（下の端の 300px 手前から見張る）だけを覚える
 let observerCallbacks: IntersectionObserverCallback[] = [];
 class FakeIntersectionObserver {
-  constructor(callback: IntersectionObserverCallback) {
-    observerCallbacks.push(callback);
+  constructor(
+    callback: IntersectionObserverCallback,
+    options?: IntersectionObserverInit,
+  ) {
+    if (options?.rootMargin === "0px 0px 300px 0px") {
+      observerCallbacks.push(callback);
+    }
   }
   observe() {}
   unobserve() {}
   disconnect() {}
 }
 
-// いちばん新しい見張り番に、目印が画面に入ったと知らせる
+// 一覧のいちばん新しい見張り番に、目印が画面に入ったと知らせる
 async function scrollToBottom() {
   const callback = observerCallbacks.at(-1)!;
   await act(async () => {
@@ -102,6 +108,20 @@ function categoryButton(name: string) {
   return within(
     screen.getByRole("region", { name: "分類で絞り込む" }),
   ).getByRole("button", { name });
+}
+
+// その日の見出しの、開け閉めのボタン
+function dayButton(label: string) {
+  return within(
+    screen.getByRole("heading", { level: 2, name: label }),
+  ).getByRole("button", { name: label });
+}
+
+// その日の見出しの下に出ているカードの数（閉じている日は 0）
+function visibleCardCount(label: string) {
+  return within(
+    screen.getByRole("heading", { level: 2, name: label }).closest("section")!,
+  ).queryAllByRole("listitem").length;
 }
 
 beforeEach(() => {
@@ -242,6 +262,102 @@ describe("TimelineHome", () => {
     );
     expect(screen.getByText("抹茶ラテ")).toBeDefined();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  describe("日ごとの開閉", () => {
+    test("見出しを押すとその日だけ閉じ、もう一度押すと開くこと", async () => {
+      renderHome(
+        success(
+          [card(9, "2026-12-02", "抹茶ラテ"), card(8, "2026-12-01", "牛丼")],
+          null,
+        ),
+      );
+
+      await userEvent.click(dayButton("今日"));
+
+      expect(dayButton("今日").getAttribute("aria-expanded")).toBe("false");
+      expect(visibleCardCount("今日")).toBe(0);
+      expect(visibleCardCount("昨日")).toBe(1);
+
+      await userEvent.click(dayButton("今日"));
+
+      expect(dayButton("今日").getAttribute("aria-expanded")).toBe("true");
+      expect(visibleCardCount("今日")).toBe(1);
+    });
+
+    test("閉じた日に、続きの読みこみで同じ日のカードが届いても、閉じたままにすること", async () => {
+      loadTimeline.mockResolvedValue(
+        success([card(7, "2026-12-02", "おにぎり")], null),
+      );
+      renderHome(success([card(9, "2026-12-02", "抹茶ラテ")], cursor(9)));
+
+      await userEvent.click(dayButton("今日"));
+      await scrollToBottom();
+
+      expect(loadTimeline).toHaveBeenCalledTimes(1);
+      expect(dayButton("今日").getAttribute("aria-expanded")).toBe("false");
+      expect(visibleCardCount("今日")).toBe(0);
+      // 開くと、届いたカードも一緒に出る
+      await userEvent.click(dayButton("今日"));
+      expect(visibleCardCount("今日")).toBe(2);
+    });
+
+    test("閉じた日のカードだけの続きが届いて、まだ続きがあれば、見張りを作り直して次も読むこと", async () => {
+      // 1 回目の続き：閉じている今日のカードだけ（画面の高さは変わらない）、まだ続きがある
+      // 2 回目の続き：昨日のカード、続きはない
+      loadTimeline
+        .mockResolvedValueOnce(
+          success([card(7, "2026-12-02", "おにぎり")], {
+            eatenOn: "2026-12-02",
+            id: 7,
+          }),
+        )
+        .mockResolvedValueOnce(success([card(6, "2026-12-01", "牛丼")], null));
+      renderHome(success([card(9, "2026-12-02", "抹茶ラテ")], cursor(9)));
+
+      await userEvent.click(dayButton("今日"));
+      await scrollToBottom();
+      const observerCountAfterFirst = observerCallbacks.length;
+
+      // 続きの目印が変わったので、一覧の見張りが作り直されている
+      expect(observerCountAfterFirst).toBeGreaterThan(1);
+      // ブラウザの見張りは、作られたときに「今、画面に入っているか」を 1 回知らせる（それをまねする）
+      await scrollToBottom();
+
+      expect(loadTimeline).toHaveBeenCalledTimes(2);
+      expect(loadTimeline).toHaveBeenLastCalledWith(
+        { categoryId: null, shopKindId: null },
+        { eatenOn: "2026-12-02", id: 7 },
+      );
+      // 今日は閉じたまま、新しく届いた昨日は開いて出る
+      expect(dayButton("今日").getAttribute("aria-expanded")).toBe("false");
+      expect(visibleCardCount("今日")).toBe(0);
+      expect(dayButton("昨日").getAttribute("aria-expanded")).toBe("true");
+      expect(visibleCardCount("昨日")).toBe(1);
+    });
+
+    test("日を閉じてから絞り込み、「すべて」に戻したら、全部開いていること", async () => {
+      const allCards = [
+        card(9, "2026-12-02", "抹茶ラテ"),
+        card(8, "2026-12-01", "牛丼"),
+      ];
+      loadTimeline
+        .mockResolvedValueOnce(
+          success([card(20, "2026-11-30", "ざるそば")], null),
+        )
+        .mockResolvedValueOnce(success(allCards, null));
+      renderHome(success(allCards, null));
+
+      await userEvent.click(dayButton("今日"));
+      await userEvent.click(dayButton("昨日"));
+      await userEvent.click(categoryButton("麺類"));
+      await userEvent.click(categoryButton("すべて"));
+
+      expect(dayButton("今日").getAttribute("aria-expanded")).toBe("true");
+      expect(dayButton("昨日").getAttribute("aria-expanded")).toBe("true");
+      expect(visibleCardCount("今日")).toBe(1);
+      expect(visibleCardCount("昨日")).toBe(1);
+    });
   });
 
   test("絞り込んで 0 件なら「この条件の記録はありません」、絞り込んでいなければ「記録はまだありません」と出すこと", async () => {

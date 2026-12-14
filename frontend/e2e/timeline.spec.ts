@@ -11,6 +11,7 @@ import { createRecord, deleteRecord, openGuestPage } from "./support/records";
 // - ログインしていない人の入口（/ → /timeline、ヘッダー、ログインの入口）
 // - ログインした人には自分の記録が出ないこと、ヘッダーの 2 つの入口
 // - 無限スクロールと、絞り込んでからの続き（API が返すのと同じ記録が、同じ順で重ならずに並ぶ）
+// - 日ごとの開閉（見出しを押すと、その日のカードを閉じる・開く）
 // 見出し・失敗・閲覧者の切りかえなどの細かい分かれ道は、Vitest（timeline-list・timeline-home・use-timeline・page）で確かめている
 
 type TimelinePage = {
@@ -213,6 +214,44 @@ test("下までスクロールすると続きを読み、絞り込んでから�
 
     await scrollUntilLoaded(guest.page, filtered.ids.length);
     expect(await cardIdsOnScreen(guest.page)).toEqual(filtered.ids);
+  } finally {
+    await guest.context.close();
+  }
+});
+
+test("日付の見出しを押すとその日のカードを閉じ、もう一度押すと開くこと（キーボードでも）", async ({
+  browser,
+}) => {
+  // ログインしていない人で見る（全員の記録が出るので、どの日の見出しでも確かめられる）
+  // 開発 DB の記録を使い、記録は作らない。記録が 1 件もない DB では成り立たない（README の前提「記録が 21 件以上」で満たす）
+  // 確かめるのは基本の開け閉めと Enter だけ。貼りついた見出しを閉じたときの位置・閉じた日があるときの続きの読み込みは Vitest と画面で確かめている
+  // ただし「届いたのが閉じた日のカードだけ」のときも続きを読むことは、Vitest（timeline-home.test.tsx）だけで確かめている
+  const guest = await openGuestPage(browser);
+  try {
+    await guest.page.goto("/timeline");
+    // いちばん上の日の見出しと、そのまとまり
+    const firstHeading = guest.page
+      .getByRole("main")
+      .getByRole("heading", { level: 2 })
+      .first();
+    const toggle = firstHeading.getByRole("button");
+    const firstDay = guest.page.locator("main section").first();
+    const firstDayCards = firstDay.locator('a[href^="/records/"]');
+
+    // 最初は開いている
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(firstDayCards.first()).toBeVisible();
+
+    // 押すと閉じる（見出しは残る）
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(firstDayCards.first()).toBeHidden();
+    await expect(firstHeading).toBeVisible();
+
+    // Enter でもう一度開く
+    await toggle.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(firstDayCards.first()).toBeVisible();
   } finally {
     await guest.context.close();
   }
