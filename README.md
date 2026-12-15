@@ -32,7 +32,7 @@
 |---|---|
 | フロントエンド | Next.js 16.5.1 (App Router) / React 19.3.1 / TypeScript 5.9 / Tailwind CSS v4 |
 | UIコンポーネント | shadcn/ui（横スクロールの Carousel は Embla Carousel）/ next-themes（ライト・ダーク）/ dnd-kit（写真の並べ替え） |
-| バックエンド | Java 25 / Spring Boot 4.0.8 / MyBatis / Flyway |
+| バックエンド | Java 25 / Spring Boot 4.1.3 / MyBatis / Flyway |
 | データベース | MySQL 8.4（Docker Compose）|
 | 認証 | Supabase Auth（Google OAuth）。サーバー側は Spring Security で JWT を検証 |
 | ファイル保存 | Supabase Storage（記録の写真） |
