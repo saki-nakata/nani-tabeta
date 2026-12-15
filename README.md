@@ -30,7 +30,7 @@
 
 | 領域 | 技術 |
 |---|---|
-| フロントエンド | Next.js 16.4.3 (App Router) / React 19.3.1 / TypeScript 5.9 / Tailwind CSS v4 |
+| フロントエンド | Next.js 16.5.1 (App Router) / React 19.3.1 / TypeScript 5.9 / Tailwind CSS v4 |
 | UIコンポーネント | shadcn/ui（横スクロールの Carousel は Embla Carousel）/ next-themes（ライト・ダーク）/ dnd-kit（写真の並べ替え） |
 | バックエンド | Java 25 / Spring Boot 4.0.8 / MyBatis / Flyway |
 | データベース | MySQL 8.4（Docker Compose）|
@@ -54,8 +54,8 @@
 |---|---|---|
 | JDK | 25 | Oracle JDK 25.0.5.0.2 |
 | Docker Desktop | - | 28.2.2 |
-| Node.js | 20.9 以上 | 24.22.1 |
-| pnpm | 11 以上 | 11.9.0 |
+| Node.js | 22.22.2 以上の 22 系 / 24.15 以上の 24 系 / 26 以上 | 24.22.1 |
+| pnpm | 11 以上 | 11.29.1 |
 
 Gradle は Wrapper が同梱されているため、個別のインストールは不要です。
 
