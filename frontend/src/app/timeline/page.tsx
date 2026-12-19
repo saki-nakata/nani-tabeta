@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import { AppHeader } from "@/components/app-header";
 import { TimelineHome } from "@/components/timeline-home";
 import { searchCategories, searchShopKinds } from "@/lib/api/masters";
@@ -8,6 +9,9 @@ import { loadTimeline } from "./actions";
 // タイムライン（/timeline）。ログインしていない人・未登録の人も見られる
 // ログインしている人には自分以外の記録、ゲストには全員の記録を出す（どちらを出すかはバックエンドが JWT で決める）
 export default async function TimelinePage() {
+  // 人が見にきてから画面を作る（ビルドのときに先に作ろうとすると、読み込みの失敗としてログに出てしまう）
+  await connection();
+
   // 今日の日付（日本時間、"2026-12-05" の形）。日付の見出しの「今日」「昨日」に使う
   // サーバーで 1 回だけ決めて渡す（部品の中で決めると、サーバーとブラウザで日付がずれることがある）
   const today = new Intl.DateTimeFormat("en-CA", {

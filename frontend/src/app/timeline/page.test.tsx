@@ -6,10 +6,13 @@ import TimelinePage from "./page";
 
 // タイムラインの画面（サーバーで作る部品）を、ログインの状態と一覧の読めかたごとに作って、
 // ヘッダーと、中身に渡す initialLoginUserId を確かめる
-const { searchMe, loadTimeline } = vi.hoisted(() => ({
+const { connection, searchMe, loadTimeline } = vi.hoisted(() => ({
+  connection: vi.fn(),
   searchMe: vi.fn(),
   loadTimeline: vi.fn(),
 }));
+// connection は、人が見にきたときにだけ使える（テストの中で本物を呼ぶとエラーになる）ので、偽物にする
+vi.mock("next/server", () => ({ connection }));
 vi.mock("@/lib/api/users", () => ({ searchMe }));
 vi.mock("./actions", () => ({ loadTimeline }));
 vi.mock("@/lib/api/masters", () => ({
@@ -82,6 +85,30 @@ afterEach(() => {
 });
 
 describe("TimelinePage", () => {
+  // ビルドのときに読み始めると、Next.js の「先に作れない」の合図を loadTimeline が失敗として受け取り、
+  // 「タイムラインを読めませんでした。」がビルドのログに出る
+  test("人が見にくるまで（connection が終わるまで）、読み始めないこと", async () => {
+    let startRequest = () => {};
+    connection.mockReturnValue(
+      new Promise<void>((resolve) => {
+        startRequest = resolve;
+      }),
+    );
+    searchMe.mockResolvedValue(saki);
+    loadTimeline.mockResolvedValue(success(SAKI_ID));
+
+    const page = TimelinePage();
+
+    expect(connection).toHaveBeenCalledOnce();
+    expect(searchMe).not.toHaveBeenCalled();
+    expect(loadTimeline).not.toHaveBeenCalled();
+
+    startRequest();
+    await page;
+
+    expect(loadTimeline).toHaveBeenCalledOnce();
+  });
+
   test("見ている自分と、絞り込み「すべて」の先頭からの 1 回分を読むこと（ゲストも読めるように searchMe は allowGuest）", async () => {
     searchMe.mockResolvedValue(saki);
     loadTimeline.mockResolvedValue(success(SAKI_ID));
